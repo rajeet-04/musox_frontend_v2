@@ -17,7 +17,6 @@ import { AppTheme } from './colors';
 import AlbumDetailsScreen from './components/AlbumDetailsScreen';
 import ArtistDetailsScreen from './components/ArtistDetailsScreen';
 import PlaylistDetailsScreen from './components/PlaylistDetailsScreen';
-import UserPlaylistScreen from './UserPlaylistScreen';
 
 global.Buffer = Buffer;
 const Stack = createNativeStackNavigator();

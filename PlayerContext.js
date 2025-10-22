@@ -79,8 +79,11 @@ export const PlayerProvider = ({ children }) => {
         await loadAndPlay(queue[0]);
       }
     } else {
-      // Normal mode - play next if available
-      playNextTrack();
+      // Normal mode - play next if available, otherwise stay on last song
+      if (queueIndex < queue.length - 1) {
+        playNextTrack();
+      }
+      // If it's the last song, just stop - don't exit the player
     }
   };
 
@@ -207,10 +210,9 @@ export const PlayerProvider = ({ children }) => {
       const nextIndex = queueIndex + 1;
       setQueueIndex(nextIndex);
       await loadAndPlay(queue[nextIndex]);
-    } else {
-      await soundRef.current.unloadAsync();
-      setCurrentTrack(null);
     }
+    // Don't exit player - just stop at the last song
+    // User can manually close the player or play another track
   };
 
   const playPreviousTrack = async () => {

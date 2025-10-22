@@ -1,10 +1,9 @@
-import React from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, Image } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppTheme } from './colors';
 import { usePlayer } from './PlayerContext';
@@ -22,6 +21,7 @@ const LibraryStack = createNativeStackNavigator();
 // Library Stack Navigator - includes UserPlaylist so tab bar stays visible
 function LibraryStackScreen() {
   return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: AppTheme.colors.background }}>
     <LibraryStack.Navigator screenOptions={{ headerShown: false }}>
       <LibraryStack.Screen name="LibraryMain" component={LibraryScreen} />
       <LibraryStack.Screen 
@@ -30,6 +30,7 @@ function LibraryStackScreen() {
         options={{ animation: 'slide_from_right' }}
       />
     </LibraryStack.Navigator>
+    </SafeAreaView>
   );
 }
 

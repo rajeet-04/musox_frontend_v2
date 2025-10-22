@@ -20,6 +20,7 @@ import Slider from '@react-native-community/slider';
 import * as FileSystem from 'expo-file-system/legacy';
 import { BlurView } from 'expo-blur';
 import { GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler';
+import { Modal } from 'react-native';
 
 import { AppTheme } from './colors';
 import { usePlayer, usePlaybackStatus } from './PlayerContext';
@@ -316,10 +317,11 @@ export default function PlayerScreen({ isVisible, onClose }) {
       </SafeAreaView>
     </Animated.View>
 
-    {showQueue && (
+    <Modal visible={showQueue} transparent animationType="slide" onRequestClose={toggleQueue}>
       <GestureHandlerRootView style={StyleSheet.absoluteFill} pointerEvents="box-none">
         <Animated.View style={[styles.queueModal, { 
-          transform: [{ translateY: queueSlideAnimation }] 
+          transform: [{ translateY: queueSlideAnimation }],
+          opacity: showQueue ? 1 : 1
         }]}>
           <BlurView intensity={95} tint="dark" style={styles.queueBlur}>
             <SafeAreaView style={styles.queueContainer}>
@@ -387,9 +389,9 @@ export default function PlayerScreen({ isVisible, onClose }) {
             />
           </SafeAreaView>
         </BlurView>
-      </Animated.View>
+        </Animated.View>
       </GestureHandlerRootView>
-    )}
+    </Modal>
     </View>
   );
 }
