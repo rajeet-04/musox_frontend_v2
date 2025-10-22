@@ -41,21 +41,9 @@ const tryY2Meta = async (videoId) => {
           method: 'GET', 
           headers: { 
               'Origin': 'https://frame.y2meta-uk.com',
-              'Referer': 'https://frame.y2meta-uk.com/',
               'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0',
-              'Accept': '*/*',
-              'Accept-Encoding': 'gzip, deflate, br, zstd',
-              'Accept-Language': 'en-US,en;q=0.9,bn-IN;q=0.8,bn;q=0.7,nl;q=0.6,en-IN;q=0.5',
-              'Cache-Control': 'no-cache',
-              'Content-Type': 'application/json',
-              'Pragma': 'no-cache',
-              'Priority': 'u=1, i',
-              'Sec-Ch-Ua': '"Microsoft Edge";v="141", "Not?A_Brand";v="8", "Chromium";v="141"',
-              'Sec-Ch-Ua-Mobile': '?0',
-              'Sec-Ch-Ua-Platform': '"Windows"',
-              'Sec-Fetch-Dest': 'empty',
-              'Sec-Fetch-Mode': 'cors',
-              'Sec-Fetch-Site': 'cross-site'
+              'Referer': 'https://frame.y2meta-uk.com/',
+              'Content-Type': 'application/json'
           } 
       });
       if (!response.ok) throw new Error(`y2meta: Keygen API failed: ${response.status}`);
@@ -65,27 +53,15 @@ const tryY2Meta = async (videoId) => {
     };
 
     const startY2MetaConversion = async (vid, key) => {
-      const body = new URLSearchParams({ link: `https://youtu.be/${vid}`, format: 'mp3' }).toString();
+      const body = JSON.stringify({ link: `https://youtu.be/${vid}`, format: 'mp3' });
       const response = await fetch('https://api.mp3youtube.cc/v2/converter', {
           method: 'POST',
           headers: { 
-              'key': key, 
-              'Content-Type': 'application/x-www-form-urlencoded', 
+              'Key': key, 
+              'Content-Type': 'application/json', 
               'Origin': 'https://frame.y2meta-uk.com',
-              'Referer': 'https://frame.y2meta-uk.com/',
               'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0',
-              'Accept': '*/*',
-              'Accept-Encoding': 'gzip, deflate, br, zstd',
-              'Accept-Language': 'en-US,en;q=0.9,bn-IN;q=0.8,bn;q=0.7,nl;q=0.6,en-IN;q=0.5',
-              'Cache-Control': 'no-cache',
-              'Pragma': 'no-cache',
-              'Priority': 'u=1, i',
-              'Sec-Ch-Ua': '"Microsoft Edge";v="141", "Not?A_Brand";v="8", "Chromium";v="141"',
-              'Sec-Ch-Ua-Mobile': '?0',
-              'Sec-Ch-Ua-Platform': '"Windows"',
-              'Sec-Fetch-Dest': 'empty',
-              'Sec-Fetch-Mode': 'cors',
-              'Sec-Fetch-Site': 'cross-site'
+              'Referer': 'https://frame.y2meta-uk.com/'
           },
           body
       });
@@ -161,7 +137,7 @@ export const getLyrics = async (trackName, artistName) => {
 };
 
 /**
- * Orchestrates downloading a track using y2meta-uk.
+ * Orchestrates downloading a track using y2meta-uk only.
  * @param {string} videoId The YouTube video ID.
  * @returns {Promise<object>} The final download information object.
  */
@@ -173,23 +149,7 @@ export const getDownloadInfo = async (videoId) => {
         console.log(`[Download] Successfully secured download info from ${result.source}`);
         return result; 
     } catch (error) {
-        console.warn(`[Download] y2meta-uk failed: ${error.message}. Attempting Fallback Method (Cloudflare worker)...`);
-    }
-
-    // If y2meta-uk fails, use the final Cloudflare worker fallback.
-    try {
-        console.log('[Download] Attempting Fallback Method (Cloudflare worker)...');
-        const response = await fetch(CLOUDFLARE_DOWNLOADER_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ videoId }),
-        });
-        if (!response.ok) throw new Error('Cloudflare worker service also failed');
-        const data = await response.json();
-        console.log('[Download] Fallback Method Successful!');
-        return data;
-    } catch (fallbackError) {
-        console.error(`[Download] All methods failed for videoId: ${videoId}. Last error: ${fallbackError.message}`);
-        throw new Error('All download methods failed.');
+        console.error(`[Download] y2meta-uk failed for videoId: ${videoId}. Error: ${error.message}`);
+        throw new Error('Download method failed.');
     }
 };

@@ -11,12 +11,15 @@ import {
   Animated,
   PanResponder,
   Platform,
+  FlatList,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Slider from '@react-native-community/slider';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { BlurView } from 'expo-blur';
+import { GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler';
 
 import { AppTheme } from './colors';
 import { usePlayer, usePlaybackStatus } from './PlayerContext';
@@ -54,25 +57,88 @@ const parseLRC = (lrcContent) => {
 };
 
 export default function PlayerScreen({ isVisible, onClose }) {
-  const { currentTrack, isPlaying, pauseTrack, resumeTrack, seekTrack, playNextTrack, playPreviousTrack } = usePlayer();
+  const { currentTrack, isPlaying, pauseTrack, resumeTrack, seekTrack, playNextTrack, playPreviousTrack, repeatMode, toggleRepeatMode, queue, queueIndex, clearQueue, removeFromQueue, reorderQueue, playTrack } = usePlayer();
   const playbackStatus = usePlaybackStatus();
   
   const [lyrics, setLyrics] = useState([]);
   const [activeLyricIndex, setActiveLyricIndex] = useState(-1);
   const [isLoadingLyrics, setIsLoadingLyrics] = useState(false);
-  const [lyricsContainerHeight, setLyricsContainerHeight] = useState(0); // State to hold the height of the lyrics view
+  const [lyricsContainerHeight, setLyricsContainerHeight] = useState(0);
+  const [showQueue, setShowQueue] = useState(false);
   const slideAnimation = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
   const fadeAnimation = useRef(new Animated.Value(0)).current;
+  const queueSlideAnimation = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
 
   // Refs for scrolling logic
   const lyricsScrollViewRef = useRef(null);
   const lyricLayoutsRef = useRef([]);
+
+  const getRepeatIcon = () => {
+    switch (repeatMode) {
+      case 'one':
+        return 'repeat-once';
+      case 'all':
+        return 'repeat';
+      default:
+        return 'repeat-outline';
+    }
+  };
   
   const handleClose = () => {
+    if (showQueue) {
+      toggleQueue();
+      return;
+    }
     Animated.parallel([
         Animated.timing(slideAnimation, { toValue: SCREEN_HEIGHT, duration: 300, useNativeDriver: true }),
         Animated.timing(fadeAnimation, { toValue: 0, duration: 300, useNativeDriver: true })
     ]).start(onClose);
+  };
+
+  const toggleQueue = () => {
+    if (showQueue) {
+      Animated.timing(queueSlideAnimation, { toValue: SCREEN_HEIGHT, duration: 300, useNativeDriver: true }).start(() => {
+        setShowQueue(false);
+      });
+    } else {
+      setShowQueue(true);
+      Animated.timing(queueSlideAnimation, { toValue: 0, duration: 300, useNativeDriver: true }).start();
+    }
+  };
+
+  const handleClearQueue = () => {
+    Alert.alert(
+      'Clear Queue',
+      'Are you sure you want to clear the entire queue?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Clear', style: 'destructive', onPress: () => { clearQueue(); toggleQueue(); } }
+      ]
+    );
+  };
+
+  const renderSwipeActions = (trackId) => (
+    <TouchableOpacity
+      style={styles.swipeDeleteButton}
+      onPress={() => {
+        Alert.alert(
+          'Remove from Queue',
+          `Remove this track?`,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Remove', style: 'destructive', onPress: () => removeFromQueue(trackId) }
+          ]
+        );
+      }}
+    >
+      <Ionicons name="trash-outline" size={24} color="#FFFFFF" />
+    </TouchableOpacity>
+  );
+
+  const handleQueueDragEnd = (fromIndex, toIndex) => {
+    if (fromIndex !== toIndex) {
+      reorderQueue(fromIndex, toIndex);
+    }
   };
 
   useEffect(() => {
@@ -160,31 +226,60 @@ export default function PlayerScreen({ isVisible, onClose }) {
   const imageUri = currentTrack.thumbnailUri || 'https://placehold.co/500x500/1F2F3A/FFFFFF?text=?';
 
   return (
+    <View style={StyleSheet.absoluteFill}>
     <Animated.View style={[styles.container, { transform: [{ translateY: slideAnimation }], opacity: fadeAnimation }]} {...panResponder.panHandlers}>
       <Image source={{ uri: imageUri }} style={styles.artworkBackground} blurRadius={40} />
       <BlurView intensity={100} tint="dark" style={StyleSheet.absoluteFill} />
       <SafeAreaView style={styles.safeArea}>
          <View style={styles.header}>
           <TouchableOpacity onPress={handleClose} style={styles.headerButton}>
-            <Ionicons name="chevron-down" size={32} color={AppTheme.colors.text} />
+            <Ionicons name="chevron-down" size={32} color="#FFFFFF" />
           </TouchableOpacity>
           <Text style={styles.headerTitle} numberOfLines={1}>{currentTrack.name}</Text>
-          <TouchableOpacity style={styles.headerButton}>
-            <Ionicons name="list" size={28} color={AppTheme.colors.text} />
-          </TouchableOpacity>
+          <View style={{ width: 44 }} />
         </View>
         <View style={styles.mainContent}><Image source={{ uri: imageUri }} style={styles.artwork} /></View>
         <View style={styles.playbackContainer}>
           <Text style={styles.trackTitle}>{currentTrack.name}</Text>
           <Text style={styles.artistName}>{currentTrack.artists?.join(', ')}</Text>
-          <Slider style={styles.slider} minimumValue={0} maximumValue={playbackStatus?.durationMillis || 1} value={playbackStatus?.positionMillis || 0} onSlidingComplete={seekTrack} minimumTrackTintColor={AppTheme.colors.primary} maximumTrackTintColor={AppTheme.colors.border} thumbTintColor={AppTheme.colors.text} />
-          <View style={styles.timeContainer}><Text style={styles.timeText}>{formatTime(playbackStatus?.positionMillis)}</Text><Text style={styles.timeText}>{formatTime(playbackStatus?.durationMillis)}</Text></View>
-          <View style={styles.controlsContainer}><TouchableOpacity onPress={playPreviousTrack}><Ionicons name="play-skip-back" size={40} color={AppTheme.colors.text} /></TouchableOpacity><TouchableOpacity style={styles.playButton} onPress={isPlaying ? pauseTrack : resumeTrack}><Ionicons name={isPlaying ? 'pause' : 'play'} size={50} color={AppTheme.colors.background} style={{ marginLeft: isPlaying ? 0 : 4 }} /></TouchableOpacity><TouchableOpacity onPress={playNextTrack}><Ionicons name="play-skip-forward" size={40} color={AppTheme.colors.text} /></TouchableOpacity></View>
+          <View style={styles.sliderContainer}>
+            <Text style={styles.timeText}>{formatTime(playbackStatus?.positionMillis)}</Text>
+            <Slider 
+              style={styles.slider} 
+              minimumValue={0} 
+              maximumValue={playbackStatus?.durationMillis || 1} 
+              value={playbackStatus?.positionMillis || 0} 
+              onSlidingComplete={seekTrack} 
+              minimumTrackTintColor={AppTheme.colors.primary} 
+              maximumTrackTintColor="rgba(255,255,255,0.3)" 
+              thumbTintColor="#FFFFFF"
+              step={100}
+            />
+            <Text style={styles.timeText}>{formatTime(playbackStatus?.durationMillis)}</Text>
+          </View>
+          <View style={styles.compactControlsContainer}>
+            <TouchableOpacity onPress={toggleRepeatMode} style={styles.compactControlButton}>
+              <Ionicons name={getRepeatIcon()} size={22} color={repeatMode !== 'off' ? AppTheme.colors.primary : 'rgba(255,255,255,0.6)'} />
+              {repeatMode === 'one' && <View style={styles.compactBadge}><Text style={styles.compactBadgeText}>1</Text></View>}
+            </TouchableOpacity>
+            <TouchableOpacity onPress={playPreviousTrack} style={styles.compactControlButton}>
+              <Ionicons name="play-skip-back" size={28} color="#FFFFFF" />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.compactPlayButton} onPress={isPlaying ? pauseTrack : resumeTrack}>
+              <Ionicons name={isPlaying ? 'pause' : 'play'} size={36} color="#000000" style={{ marginLeft: isPlaying ? 0 : 2 }} />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={playNextTrack} style={styles.compactControlButton}>
+              <Ionicons name="play-skip-forward" size={28} color="#FFFFFF" />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={toggleQueue} style={styles.compactControlButton}>
+              <Ionicons name="list" size={22} color="rgba(255,255,255,0.6)" />
+              {queue.length > 0 && <View style={styles.compactBadge}><Text style={styles.compactBadgeText}>{queue.length}</Text></View>}
+            </TouchableOpacity>
+          </View>
         </View>
         <View 
             style={styles.lyricsSection}
             onLayout={(event) => {
-                // Get the actual height of the lyrics container and store it
                 setLyricsContainerHeight(event.nativeEvent.layout.height);
             }}
         >
@@ -194,7 +289,6 @@ export default function PlayerScreen({ isVisible, onClose }) {
               showsVerticalScrollIndicator={false} 
               contentContainerStyle={[
                   styles.lyricsContent,
-                  // Use the dynamic height to set the initial padding
                   { paddingTop: lyricsContainerHeight > 0 ? lyricsContainerHeight / 2 : 0 }
               ]}
             >
@@ -221,6 +315,82 @@ export default function PlayerScreen({ isVisible, onClose }) {
         </View>
       </SafeAreaView>
     </Animated.View>
+
+    {showQueue && (
+      <GestureHandlerRootView style={StyleSheet.absoluteFill} pointerEvents="box-none">
+        <Animated.View style={[styles.queueModal, { 
+          transform: [{ translateY: queueSlideAnimation }] 
+        }]}>
+          <BlurView intensity={95} tint="dark" style={styles.queueBlur}>
+            <SafeAreaView style={styles.queueContainer}>
+              <View style={styles.queueDragHandle}>
+                <View style={styles.dragHandleBar} />
+              </View>
+            <View style={styles.queueHeader}>
+              <Text style={styles.queueTitle}>Now Playing ({queue.length})</Text>
+              <View style={styles.queueHeaderButtons}>
+                <TouchableOpacity onPress={handleClearQueue} style={styles.queueHeaderButton}>
+                  <Ionicons name="trash-outline" size={22} color="#FFFFFF" />
+                </TouchableOpacity>
+                <TouchableOpacity onPress={toggleQueue} style={styles.queueHeaderButton}>
+                  <Ionicons name="chevron-down" size={28} color="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+            </View>
+            <FlatList
+              data={queue}
+              keyExtractor={(item, index) => `${item.id}-${index}`}
+              initialNumToRender={10}
+              maxToRenderPerBatch={5}
+              windowSize={5}
+              removeClippedSubviews={true}
+              renderItem={({ item, index }) => (
+                <Swipeable
+                  renderRightActions={() => renderSwipeActions(item.id)}
+                  friction={2}
+                  overshootFriction={8}
+                  activationDistance={100}
+                >
+                  <View
+                    style={[styles.queueItem, index === queueIndex && styles.queueItemActive]}
+                  >
+                    <TouchableOpacity
+                      style={styles.dragHandle}
+                      onLongPress={() => {
+                        // Haptic feedback would go here
+                        console.log('Long press for drag - reorder feature');
+                      }}
+                    >
+                      <Ionicons name="reorder-four" size={20} color="rgba(255,255,255,0.6)" />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+                      onPress={() => { playTrack(item, queue); }}
+                    >
+                      <Image source={{ uri: item.thumbnailUri || 'https://placehold.co/50x50/1F2F3A/FFFFFF?text=?' }} style={styles.queueItemImage} />
+                      <View style={styles.queueItemInfo}>
+                        <Text style={[styles.queueItemTitle, index === queueIndex && styles.queueItemTitleActive]} numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                        <Text style={styles.queueItemArtist} numberOfLines={1}>
+                          {item.artists?.join(', ') || 'Unknown Artist'}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                    {index === queueIndex && (
+                      <Ionicons name="musical-notes" size={20} color={AppTheme.colors.primary} />
+                    )}
+                  </View>
+                </Swipeable>
+              )}
+              contentContainerStyle={{ paddingBottom: 20 }}
+            />
+          </SafeAreaView>
+        </BlurView>
+      </Animated.View>
+      </GestureHandlerRootView>
+    )}
+    </View>
   );
 }
 
@@ -230,20 +400,41 @@ const styles = StyleSheet.create({
   artworkBackground: { ...StyleSheet.absoluteFillObject, opacity: 0.3 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 15, paddingTop: Platform.OS === 'android' ? 20 : 0 },
   headerButton: { padding: 6 },
-  headerTitle: { flex: 1, textAlign: 'center', fontSize: 18, color: AppTheme.colors.text, fontWeight: 'bold' },
+  headerTitle: { flex: 1, textAlign: 'center', fontSize: 18, color: '#FFFFFF', fontWeight: 'bold' },
   mainContent: { alignItems: 'center', justifyContent: 'center', marginVertical: 20 },
-  artwork: { width: SCREEN_WIDTH * 0.8, aspectRatio: 1, borderRadius: 16 },
-  playbackContainer: { alignItems: 'center', paddingHorizontal: 24 },
-  trackTitle: { color: AppTheme.colors.text, fontSize: 22, fontWeight: 'bold', marginTop: 12 },
-  artistName: { color: '#A0A0A0', fontSize: 16, marginBottom: 8 },
-  slider: { width: '100%', height: 40 },
-  timeContainer: { flexDirection: 'row', justifyContent: 'space-between', width: '100%' },
-  timeText: { color: '#A0A0A0', fontSize: 12 },
-  controlsContainer: { flexDirection: 'row', justifyContent: 'space-evenly', alignItems: 'center', marginVertical: 10, width: '100%' },
-  playButton: { backgroundColor: AppTheme.colors.text, width: 72, height: 72, borderRadius: 36, justifyContent: 'center', alignItems: 'center' },
+  artwork: { width: SCREEN_WIDTH * 0.8, aspectRatio: 1, borderRadius: 16, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.5, shadowRadius: 10, elevation: 8 },
+  playbackContainer: { paddingHorizontal: 16, paddingVertical: 12 },
+  trackTitle: { color: '#FFFFFF', fontSize: 20, fontWeight: 'bold', marginTop: 8, textAlign: 'center' },
+  artistName: { color: 'rgba(255,255,255,0.7)', fontSize: 14, marginBottom: 8, textAlign: 'center' },
+  sliderContainer: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 6 },
+  slider: { flex: 1, height: 36 },
+  timeText: { color: 'rgba(255,255,255,0.6)', fontSize: 11, fontWeight: '500', minWidth: 32, textAlign: 'center' },
+  compactControlsContainer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 16, marginTop: 8 },
+  compactControlButton: { padding: 6, position: 'relative' },
+  compactPlayButton: { backgroundColor: '#FFFFFF', width: 60, height: 60, borderRadius: 30, justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, shadowRadius: 4, elevation: 5 },
+  compactBadge: { position: 'absolute', top: 0, right: 0, backgroundColor: AppTheme.colors.primary, borderRadius: 8, minWidth: 16, height: 16, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 3 },
+  compactBadgeText: { color: '#FFF', fontSize: 9, fontWeight: 'bold' },
   lyricsSection: { flex: 1, padding: 10 },
-  lyricsContent: { paddingBottom: 60 }, // Removed the fixed padding from here
+  lyricsContent: { paddingBottom: 60 },
   lyricsPlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  lyricText: { color: '#A0A0A0', fontSize: 18, textAlign: 'center', marginVertical: 8 },
-  activeLyricText: { color: AppTheme.colors.text, fontSize: 20, fontWeight: 'bold' },
+  lyricText: { color: 'rgba(255,255,255,0.5)', fontSize: 18, textAlign: 'center', marginVertical: 8 },
+  activeLyricText: { color: '#FFFFFF', fontSize: 20, fontWeight: 'bold' },
+  queueModal: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, zIndex: 200 },
+  queueBlur: { flex: 1, marginTop: SCREEN_HEIGHT * 0.3 },
+  queueContainer: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', borderTopLeftRadius: 20, borderTopRightRadius: 20 },
+  queueDragHandle: { alignItems: 'center', paddingVertical: 8 },
+  dragHandleBar: { width: 40, height: 5, backgroundColor: 'rgba(255,255,255,0.3)', borderRadius: 3 },
+  queueHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.1)' },
+  queueTitle: { fontSize: 18, fontWeight: 'bold', color: '#FFFFFF' },
+  queueHeaderButtons: { flexDirection: 'row', gap: 12 },
+  queueHeaderButton: { padding: 4 },
+  queueItem: { flexDirection: 'row', alignItems: 'center', padding: 12, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' },
+  queueItemActive: { backgroundColor: 'rgba(29,185,84,0.15)' },
+  dragHandle: { paddingHorizontal: 8, paddingVertical: 4 },
+  queueItemImage: { width: 44, height: 44, borderRadius: 4, marginHorizontal: 8 },
+  queueItemInfo: { flex: 1 },
+  queueItemTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '500', marginBottom: 2 },
+  queueItemTitleActive: { color: AppTheme.colors.primary },
+  queueItemArtist: { color: 'rgba(255,255,255,0.6)', fontSize: 12 },
+  swipeDeleteButton: { backgroundColor: '#FF3B30', justifyContent: 'center', alignItems: 'center', width: 80, paddingHorizontal: 16 },
 });

@@ -39,10 +39,21 @@ const AppContent = () => {
             <NavigationContainer>
                 <Stack.Navigator screenOptions={{ headerShown: false }}>
                     <Stack.Screen name="AppLayout" component={AppLayout} />
-                    <Stack.Screen name="AlbumDetails" component={AlbumDetailsScreen} />
-                    <Stack.Screen name="ArtistDetails" component={ArtistDetailsScreen} />
-                    <Stack.Screen name="PlaylistDetails" component={PlaylistDetailsScreen}/>
-                    <Stack.Screen  name="UserPlaylist"  component={UserPlaylistScreen}  options={{ headerShown: false }}/>
+                    <Stack.Screen 
+                        name="AlbumDetails" 
+                        component={AlbumDetailsScreen}
+                        options={{ animation: 'slide_from_right' }}
+                    />
+                    <Stack.Screen 
+                        name="ArtistDetails" 
+                        component={ArtistDetailsScreen}
+                        options={{ animation: 'slide_from_right' }}
+                    />
+                    <Stack.Screen 
+                        name="PlaylistDetails" 
+                        component={PlaylistDetailsScreen}
+                        options={{ animation: 'slide_from_right' }}
+                    />
                 </Stack.Navigator>
             </NavigationContainer>
 
@@ -52,11 +63,11 @@ const AppContent = () => {
             )}
 
             {isPlayerVisible && (
-    <PlayerScreen 
-        isVisible={isPlayerVisible} 
-        onClose={() => setIsPlayerVisible(false)} 
-    />
-)}
+                <PlayerScreen 
+                    isVisible={isPlayerVisible} 
+                    onClose={() => setIsPlayerVisible(false)} 
+                />
+            )}
         </>
     );
 };

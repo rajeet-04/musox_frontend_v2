@@ -83,8 +83,20 @@ const _downloadAndSave = async (trackDetails) => {
         console.log(`[Downloader] Fetching assets for "${spotifySongName}"...`);
         const artistNameString = spotifyArtists.join(',');
 
+        // Prepare options for audio fetch based on source
+        let audioFetchOptions = {};
+        if (downloadResult.source === 'y2meta-uk') {
+            audioFetchOptions = {
+                method: 'GET',
+                headers: {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0',
+                    'Referer': 'https://frame.y2meta-uk.com/'
+                }
+            };
+        }
+
         const [audioResponse, thumbResponse, lrcData] = await Promise.all([
-            fetchWithRetry(downloadResult.downloadUrl),
+            fetchWithRetry(downloadResult.downloadUrl, audioFetchOptions),
             thumbnailId ? fetchWithRetry(`https://i.scdn.co/image/${thumbnailId}`, {}, 2, 1000) : Promise.resolve(null),
             getLyrics(spotifySongName, artistNameString)
         ]).catch(err => {
@@ -122,6 +134,51 @@ const _downloadAndSave = async (trackDetails) => {
 // --- Public Download Manager ---
 
 let isProcessing = false;
+const MAX_CONCURRENT_DOWNLOADS = 3;
+
+/**
+ * Downloads tracks sequentially with a maximum of 2 concurrent downloads.
+ */
+const downloadTracksWithLimit = async (tracksToDownload, onProgress) => {
+    const results = [];
+    
+    for (let i = 0; i < tracksToDownload.length; i += MAX_CONCURRENT_DOWNLOADS) {
+        const batch = tracksToDownload.slice(i, i + MAX_CONCURRENT_DOWNLOADS);
+        console.log(`[Downloader] Processing batch ${Math.floor(i / MAX_CONCURRENT_DOWNLOADS) + 1}: ${batch.length} tracks`);
+        
+        const batchPromises = batch.map(details => _downloadAndSave(details));
+        const batchResults = await Promise.allSettled(batchPromises);
+        
+        batchResults.forEach((result, index) => {
+            if (result.status === 'fulfilled') {
+                results.push(result.value);
+            } else {
+                console.error(`[Downloader] Download failed for track:`, batch[index].spotifySongName, result.reason);
+                results.push({ success: false, trackId: batch[index].id });
+            }
+        });
+
+        // Update queue after each batch
+        let currentQueue = await storage.getDownloadQueue();
+        results.forEach(({ success, trackId }) => {
+            if (success) {
+                currentQueue = currentQueue.filter(t => t.id !== trackId);
+            } else {
+                const trackInQueue = currentQueue.find(t => t.id === trackId);
+                if (trackInQueue) trackInQueue.status = 'failed';
+            }
+        });
+        await storage.updateDownloadQueue(currentQueue);
+        onProgress?.(currentQueue);
+        
+        // Small delay between batches
+        if (i + MAX_CONCURRENT_DOWNLOADS < tracksToDownload.length) {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+    }
+    
+    return results;
+};
 
 const DownloadManager = {
     enqueueTrack: async (trackData) => {
@@ -136,7 +193,7 @@ const DownloadManager = {
         }
 
         isProcessing = true;
-        console.log('[Downloader] Starting 3-way queue processing...');
+        console.log('[Downloader] Starting queue processing with max 2 concurrent downloads...');
         
         try {
             let queue = await storage.getDownloadQueue();
@@ -165,21 +222,8 @@ const DownloadManager = {
                 .filter(id => !initialDetails[id]?.youtubeVideoId);
 
             if (tracksToDownloadImmediately.length > 0) {
-                console.log(`[Step 1/3] Found ${tracksToDownloadImmediately.length} cached tracks. Downloading immediately.`);
-                const downloadPromises = tracksToDownloadImmediately.map(details => _downloadAndSave(details));
-                const results = await Promise.all(downloadPromises);
-
-                let currentQueue = await storage.getDownloadQueue();
-                results.forEach(({ success, trackId }) => {
-                    if (success) {
-                        currentQueue = currentQueue.filter(t => t.id !== trackId);
-                    } else {
-                        const trackInQueue = currentQueue.find(t => t.id === trackId);
-                        if (trackInQueue) trackInQueue.status = 'failed';
-                    }
-                });
-                await storage.updateDownloadQueue(currentQueue);
-                onProgress?.(currentQueue);
+                console.log(`[Step 1/3] Found ${tracksToDownloadImmediately.length} cached tracks. Downloading with limit...`);
+                await downloadTracksWithLimit(tracksToDownloadImmediately, onProgress);
             } else {
                 console.log('[Step 1/3] No cached tracks found.');
             }
@@ -199,21 +243,8 @@ const DownloadManager = {
                     .filter(details => details.youtubeVideoId);
 
                 if (tracksToDownloadNow.length > 0) {
-                    console.log(`[Step 3/3] Downloading ${tracksToDownloadNow.length} newly processed tracks.`);
-                    const downloadPromises = tracksToDownloadNow.map(details => _downloadAndSave(details));
-                    const results = await Promise.all(downloadPromises);
-
-                    let currentQueue = await storage.getDownloadQueue();
-                    results.forEach(({ success, trackId }) => {
-                        if (success) {
-                            currentQueue = currentQueue.filter(t => t.id !== trackId);
-                        } else {
-                            const trackInQueue = currentQueue.find(t => t.id === trackId);
-                            if (trackInQueue) trackInQueue.status = 'failed';
-                        }
-                    });
-                    await storage.updateDownloadQueue(currentQueue);
-                    onProgress?.(currentQueue);
+                    console.log(`[Step 3/3] Downloading ${tracksToDownloadNow.length} newly processed tracks with limit...`);
+                    await downloadTracksWithLimit(tracksToDownloadNow, onProgress);
                 }
             } else {
                  console.log(`[Step 2/3] No tracks needed backend processing.`);

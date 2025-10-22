@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, Image } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,10 +14,24 @@ import HomeScreen from './HomeScreen';
 import SearchScreen from './SearchScreen';
 import LibraryScreen from './LibraryScreen';
 import DownloadsScreen from './DownloadsScreen';
+import UserPlaylistScreen from './UserPlaylistScreen';
 
 const Tab = createBottomTabNavigator();
+const LibraryStack = createNativeStackNavigator();
 
-// Removed MiniPlayer component from here. It will be moved to App.js for global persistence.
+// Library Stack Navigator - includes UserPlaylist so tab bar stays visible
+function LibraryStackScreen() {
+  return (
+    <LibraryStack.Navigator screenOptions={{ headerShown: false }}>
+      <LibraryStack.Screen name="LibraryMain" component={LibraryScreen} />
+      <LibraryStack.Screen 
+        name="UserPlaylist" 
+        component={UserPlaylistScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+    </LibraryStack.Navigator>
+  );
+}
 
 // The main tab navigator, with real screens
 const FooterNavigator = () => {
@@ -40,13 +55,14 @@ const FooterNavigator = () => {
           borderTopWidth: 0,
           backgroundColor: 'transparent',
           elevation: 0,
+          height: 60,
         },
         tabBarBackground: () => <BlurView tint="dark" intensity={95} style={StyleSheet.absoluteFill} />,
       })}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
       <Tab.Screen name="Search" component={SearchScreen} />
-      <Tab.Screen name="Library" component={LibraryScreen} />
+      <Tab.Screen name="Library" component={LibraryStackScreen} />
       <Tab.Screen name="Downloads" component={DownloadsScreen} />
     </Tab.Navigator>
   );

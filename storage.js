@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import 'react-native-get-random-values'; // Required for uuid
 import { v4 as uuidv4 } from 'uuid';
 
@@ -97,17 +97,19 @@ export const addDownloadedTrack = async (trackMetadata, assets) => {
         return;
     }
 
-    const songUri = SONGS_DIR + `${trackId}.webm`;
+    const sanitizeFilename = (str) => str.replace(/[\/\\:*?"<>|]/g, '-');
+    const filename = sanitizeFilename(`${trackMetadata.name} - ${trackMetadata.artists.join(', ')}.mp3`);
+    const songUri = SONGS_DIR + filename;
     const thumbnailUri = THUMBNAILS_DIR + `${trackId}.png`;
     const lrcUri = LYRICS_DIR + `${trackId}.lrc`;
 
     try {
-        await FileSystem.writeAsStringAsync(songUri, assets.songData, { encoding: FileSystem.EncodingType.Base64 });
+        await FileSystem.writeAsStringAsync(songUri, assets.songData, { encoding: 'base64' });
         if (assets.thumbnailData) {
-            await FileSystem.writeAsStringAsync(thumbnailUri, assets.thumbnailData, { encoding: FileSystem.EncodingType.Base64 });
+            await FileSystem.writeAsStringAsync(thumbnailUri, assets.thumbnailData, { encoding: 'base64' });
         }
         if (assets.lrcData) {
-            await FileSystem.writeAsStringAsync(lrcUri, assets.lrcData, { encoding: FileSystem.EncodingType.UTF8 });
+            await FileSystem.writeAsStringAsync(lrcUri, assets.lrcData, { encoding: 'utf8' });
         }
         console.log(`[Storage] Assets saved for track: ${trackId}`);
 

@@ -20,6 +20,7 @@ export const PlayerProvider = ({ children }) => {
   const [queueIndex, setQueueIndex] = useState(-1);
   const [isPlaying, setIsPlaying] = useState(false); // State to track play/pause status
   const [playbackStatus, setPlaybackStatus] = useState(null);
+  const [repeatMode, setRepeatMode] = useState('off'); // 'off', 'one', 'all'
   const soundRef = useRef(new Audio.Sound());
 
   // --- Core Setup ---
@@ -56,12 +57,79 @@ export const PlayerProvider = ({ children }) => {
       setIsPlaying(status.isPlaying);
       // Automatically play the next track if the current one finished
       if (status.didJustFinish) {
-        playNextTrack();
+        handleTrackFinished();
       }
     } else {
       // If no track is loaded, it's not playing
       setIsPlaying(false);
     }
+  };
+
+  const handleTrackFinished = async () => {
+    if (repeatMode === 'one') {
+      // Repeat current track
+      await seekTrack(0);
+      await soundRef.current.playAsync();
+    } else if (repeatMode === 'all') {
+      // Play next or loop to beginning
+      if (queueIndex < queue.length - 1) {
+        playNextTrack();
+      } else {
+        setQueueIndex(0);
+        await loadAndPlay(queue[0]);
+      }
+    } else {
+      // Normal mode - play next if available
+      playNextTrack();
+    }
+  };
+
+  const toggleRepeatMode = () => {
+    setRepeatMode(current => {
+      if (current === 'off') return 'all';
+      if (current === 'all') return 'one';
+      return 'off';
+    });
+  };
+
+  const clearQueue = () => {
+    setQueue([]);
+    setQueueIndex(-1);
+  };
+
+  const removeFromQueue = (trackId) => {
+    const newQueue = queue.filter(t => t.id !== trackId);
+    const currentTrackId = currentTrack?.id;
+    setQueue(newQueue);
+    
+    if (currentTrackId === trackId) {
+      // If removing current track, play next
+      if (newQueue.length > 0) {
+        setQueueIndex(0);
+        loadAndPlay(newQueue[0]);
+      } else {
+        soundRef.current.unloadAsync();
+        setCurrentTrack(null);
+        setQueueIndex(-1);
+      }
+    } else {
+      // Update queue index if needed
+      const newIndex = newQueue.findIndex(t => t.id === currentTrackId);
+      setQueueIndex(newIndex);
+    }
+  };
+
+  const reorderQueue = (fromIndex, toIndex) => {
+    if (fromIndex === toIndex) return;
+    const newQueue = [...queue];
+    const [removed] = newQueue.splice(fromIndex, 1);
+    newQueue.splice(toIndex, 0, removed);
+    
+    const currentTrackId = currentTrack?.id;
+    const newIndex = newQueue.findIndex(t => t.id === currentTrackId);
+    
+    setQueue(newQueue);
+    setQueueIndex(newIndex);
   };
 
   // --- Internal Playback Functions ---
@@ -165,14 +233,20 @@ export const PlayerProvider = ({ children }) => {
   const playerContextValue = useMemo(() => ({
     currentTrack,
     queue,
+    queueIndex,
     isPlaying, // Provide the isPlaying state to consumers
+    repeatMode,
     playTrack,
     pauseTrack,
     resumeTrack,
     seekTrack,
     playNextTrack,
     playPreviousTrack,
-  }), [currentTrack, queue, isPlaying]); // Add isPlaying to dependency array
+    toggleRepeatMode,
+    clearQueue,
+    removeFromQueue,
+    reorderQueue,
+  }), [currentTrack, queue, queueIndex, isPlaying, repeatMode]); // Add isPlaying to dependency array
 
   return (
     <PlayerContext.Provider value={playerContextValue}>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useLayoutEffect } from 'react';
+import { useState, useEffect, useCallback, useLayoutEffect } from 'react';
 import { StyleSheet, Text, View, Image, FlatList, ActivityIndicator, TouchableOpacity, Modal, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -64,6 +64,7 @@ const AddSongsModal = ({ isVisible, onClose, onAdd, existingTrackIds }) => {
                         />
                     )}
                     ListEmptyComponent={<Text style={styles.noContentText}>No more songs to add.</Text>}
+                    contentContainerStyle={{ paddingBottom: 150 }}
                 />
                 <TouchableOpacity style={[styles.addButton, selectedToAdd.size === 0 && styles.disabledButton]} onPress={handleAddSongs} disabled={selectedToAdd.size === 0}>
                     <Text style={styles.addButtonText}>Add {selectedToAdd.size} Songs</Text>
