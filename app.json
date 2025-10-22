@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Musox",
-    "slug": "musox",
+    "slug": "musox_frontend_v2",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/logo.png",

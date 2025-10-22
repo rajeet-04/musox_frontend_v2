@@ -18,6 +18,7 @@ expo-env.d.ts
 *.key
 *.mobileprovision
 android
+apk_output
 
 # Metro
 .metro-health-check*
