@@ -33,59 +33,30 @@ const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 // Individual Downloader Implementations
 // ============================================================================
 
-// --- Logic for FreeToolServer ---
-const tryFreeToolServer = async (videoId) => {
-    console.log('[Download] Starting: FreeToolServer...');
-    const startConversion = async (vid) => {
-        const response = await fetch(`${FREETOOLSERVER_BASE_URL}/yt-convert`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url: `https://www.youtube.com/watch?v=${vid}` }),
-        });
-        if (!response.ok) throw new Error('FreeToolServer: failed to start conversion.');
-        const data = await response.json();
-        if (data.status !== 'processing' || !data.task_id) throw new Error('FreeToolServer: did not return a valid task ID.');
-        return data.task_id;
-    };
-
-    const pollForCompletion = async (taskId) => {
-        let attempts = 0;
-        const maxAttempts = 30; // Poll for max 60 seconds
-        while (attempts < maxAttempts) {
-            const response = await fetch(`${FREETOOLSERVER_BASE_URL}/conversion-status/${taskId}`);
-            if (response.ok) {
-                const data = await response.json();
-                if (data.status === 'completed' && data.progress === 100) return data.result;
-                if (data.status === 'failed' || data.error) throw new Error(`FreeToolServer: conversion failed: ${data.error || 'Unknown'}`);
-            }
-            attempts++;
-            await sleep(2000);
-        }
-        throw new Error('FreeToolServer: conversion timed out.');
-    };
-
-    const taskId = await startConversion(videoId);
-    const result = await pollForCompletion(taskId);
-    const durationParts = result.duration.split(':');
-    const durationMs = (parseInt(durationParts[0], 10) * 60 + parseInt(durationParts[1], 10)) * 1000;
-    
-    console.log('[Download] Success: FreeToolServer finished.');
-    return {
-        source: 'FreeToolServer',
-        downloadUrl: `${FREETOOLSERVER_BASE_URL}/yt-download/${taskId}`,
-        fileName: result.filename,
-        durationMs: durationMs,
-        lrcData: '', 
-    };
-};
-
 // --- Logic for y2meta-uk ---
 const tryY2Meta = async (videoId) => {
     console.log('[Download] Starting: y2meta-uk...');
     const getSanityKey = async () => {
       const response = await fetch('https://api.mp3youtube.cc/v2/sanity/key', { 
           method: 'GET', 
-          headers: { 'Origin': 'https://iframe.y2meta-uk.com' } 
+          headers: { 
+              'Origin': 'https://frame.y2meta-uk.com',
+              'Referer': 'https://frame.y2meta-uk.com/',
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0',
+              'Accept': '*/*',
+              'Accept-Encoding': 'gzip, deflate, br, zstd',
+              'Accept-Language': 'en-US,en;q=0.9,bn-IN;q=0.8,bn;q=0.7,nl;q=0.6,en-IN;q=0.5',
+              'Cache-Control': 'no-cache',
+              'Content-Type': 'application/json',
+              'Pragma': 'no-cache',
+              'Priority': 'u=1, i',
+              'Sec-Ch-Ua': '"Microsoft Edge";v="141", "Not?A_Brand";v="8", "Chromium";v="141"',
+              'Sec-Ch-Ua-Mobile': '?0',
+              'Sec-Ch-Ua-Platform': '"Windows"',
+              'Sec-Fetch-Dest': 'empty',
+              'Sec-Fetch-Mode': 'cors',
+              'Sec-Fetch-Site': 'cross-site'
+          } 
       });
       if (!response.ok) throw new Error(`y2meta: Keygen API failed: ${response.status}`);
       const data = await response.json();
@@ -97,7 +68,25 @@ const tryY2Meta = async (videoId) => {
       const body = new URLSearchParams({ link: `https://youtu.be/${vid}`, format: 'mp3' }).toString();
       const response = await fetch('https://api.mp3youtube.cc/v2/converter', {
           method: 'POST',
-          headers: { 'key': key, 'Content-Type': 'application/x-www-form-urlencoded', 'Origin': 'https://iframe.y2meta-uk.com' },
+          headers: { 
+              'key': key, 
+              'Content-Type': 'application/x-www-form-urlencoded', 
+              'Origin': 'https://frame.y2meta-uk.com',
+              'Referer': 'https://frame.y2meta-uk.com/',
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0',
+              'Accept': '*/*',
+              'Accept-Encoding': 'gzip, deflate, br, zstd',
+              'Accept-Language': 'en-US,en;q=0.9,bn-IN;q=0.8,bn;q=0.7,nl;q=0.6,en-IN;q=0.5',
+              'Cache-Control': 'no-cache',
+              'Pragma': 'no-cache',
+              'Priority': 'u=1, i',
+              'Sec-Ch-Ua': '"Microsoft Edge";v="141", "Not?A_Brand";v="8", "Chromium";v="141"',
+              'Sec-Ch-Ua-Mobile': '?0',
+              'Sec-Ch-Ua-Platform': '"Windows"',
+              'Sec-Fetch-Dest': 'empty',
+              'Sec-Fetch-Mode': 'cors',
+              'Sec-Fetch-Site': 'cross-site'
+          },
           body
       });
       if (!response.ok) throw new Error(`y2meta: Converter API failed: ${response.status}`);
@@ -172,50 +161,24 @@ export const getLyrics = async (trackName, artistName) => {
 };
 
 /**
- * Orchestrates downloading a track using a race-and-fallback strategy.
+ * Orchestrates downloading a track using y2meta-uk.
  * @param {string} videoId The YouTube video ID.
  * @returns {Promise<object>} The final download information object.
  */
 export const getDownloadInfo = async (videoId) => {
-    console.log(`[Download] Starting race for videoId: ${videoId}`);
+    console.log(`[Download] Starting download for videoId: ${videoId}`);
     
-    let primaryResults = [];
-
-    // Race the two primary downloaders against each other.
     try {
-        const result = await Promise.any([
-            tryFreeToolServer(videoId),
-            tryY2Meta(videoId)
-        ]);
-        primaryResults.push(result);
-        console.log(`[Download] Race winner is: ${result.source}`);
-    } catch (aggregateError) {
-        // This block runs if *both* primary methods fail to even get a link.
-        console.error('[Download] Both primary methods failed to get a download link.', aggregateError.errors);
-    }
-    
-    // After the race, find out which one was the loser, in case we need its link later.
-    // This is a simplified way to get the second result. A more robust solution might
-    // involve a custom Promise.race implementation, but this works for two promises.
-    const loserPromise = primaryResults[0]?.source === 'FreeToolServer' ? tryY2Meta(videoId) : tryFreeToolServer(videoId);
-    loserPromise.then(res => primaryResults.push(res)).catch(() => {/* The loser failed, which is fine */});
-    
-    // Now try to download from the winner.
-    for (const result of primaryResults) {
-        try {
-            // Here, you would call your downloader's fetch function with result.downloadUrl
-            // For this example, we'll just return the successful info.
-            console.log(`[Download] Successfully secured download info from ${result.source}`);
-            return result; 
-        } catch (downloadError) {
-            console.warn(`[Download] Failed to download from the winning link (${result.source}). Trying the next available link.`);
-            // The loop will automatically continue to the next result if the download fails.
-        }
+        const result = await tryY2Meta(videoId);
+        console.log(`[Download] Successfully secured download info from ${result.source}`);
+        return result; 
+    } catch (error) {
+        console.warn(`[Download] y2meta-uk failed: ${error.message}. Attempting Fallback Method (Cloudflare worker)...`);
     }
 
-    // If all primary methods and their links fail, use the final Cloudflare worker fallback.
+    // If y2meta-uk fails, use the final Cloudflare worker fallback.
     try {
-        console.log('[Download] All primary link(s) failed. Attempting Fallback Method (Cloudflare worker)...');
+        console.log('[Download] Attempting Fallback Method (Cloudflare worker)...');
         const response = await fetch(CLOUDFLARE_DOWNLOADER_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
