@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback, memo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -57,8 +57,80 @@ const parseLRC = (lrcContent) => {
   return lyrics;
 };
 
+// Memoized Queue Item Component for better performance
+const QueueItem = memo(({ item, index, isActive, onPress, onRemove, onLongPress, isReordering, isSelected, onSelectToggle }) => {
+  const renderSwipeActions = useCallback(() => (
+    <TouchableOpacity
+      style={styles.swipeDeleteButton}
+      onPress={() => {
+        Alert.alert(
+          'Remove from Queue',
+          `Remove this track?`,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Remove', style: 'destructive', onPress: () => onRemove(item.id) }
+          ]
+        );
+      }}
+    >
+      <Ionicons name="trash-outline" size={24} color="#FFFFFF" />
+    </TouchableOpacity>
+  ), [item.id, onRemove]);
+
+  return (
+    <Swipeable
+      renderRightActions={renderSwipeActions}
+      friction={2}
+      overshootFriction={8}
+      activationDistance={100}
+    >
+      <View style={[styles.queueItem, isActive && styles.queueItemActive, isReordering && styles.queueItemReordering, isSelected && styles.queueItemSelected]}>
+        {isReordering ? (
+          <TouchableOpacity
+            style={styles.selectionCircle}
+            onPress={() => onSelectToggle(index)}
+          >
+            {isSelected ? (
+              <Ionicons name="checkmark-circle" size={24} color={AppTheme.colors.primary} />
+            ) : (
+              <Ionicons name="ellipse-outline" size={24} color="rgba(255,255,255,0.4)" />
+            )}
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            style={styles.dragHandle}
+            onLongPress={onLongPress}
+          >
+            <Ionicons name="reorder-four" size={20} color="rgba(255,255,255,0.6)" />
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity
+          style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+          onPress={onPress}
+        >
+          <Image 
+            source={{ uri: item.thumbnailUri || 'https://placehold.co/50x50/1F2F3A/FFFFFF?text=?' }} 
+            style={styles.queueItemImage} 
+          />
+          <View style={styles.queueItemInfo}>
+            <Text style={[styles.queueItemTitle, isActive && styles.queueItemTitleActive]} numberOfLines={1}>
+              {item.name}
+            </Text>
+            <Text style={styles.queueItemArtist} numberOfLines={1}>
+              {item.artists?.join(', ') || 'Unknown Artist'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+        {isActive && (
+          <Ionicons name="musical-notes" size={20} color={AppTheme.colors.primary} />
+        )}
+      </View>
+    </Swipeable>
+  );
+});
+
 export default function PlayerScreen({ isVisible, onClose }) {
-  const { currentTrack, isPlaying, pauseTrack, resumeTrack, seekTrack, playNextTrack, playPreviousTrack, repeatMode, toggleRepeatMode, queue, queueIndex, clearQueue, removeFromQueue, reorderQueue, playTrack } = usePlayer();
+  const { currentTrack, isPlaying, pauseTrack, resumeTrack, seekTrack, playNextTrack, playPreviousTrack, repeatMode, toggleRepeatMode, queue, queueIndex, clearQueue, cleanPreviousSongs, removeFromQueue, reorderQueue, playTrack } = usePlayer();
   const playbackStatus = usePlaybackStatus();
   
   const [lyrics, setLyrics] = useState([]);
@@ -66,6 +138,8 @@ export default function PlayerScreen({ isVisible, onClose }) {
   const [isLoadingLyrics, setIsLoadingLyrics] = useState(false);
   const [lyricsContainerHeight, setLyricsContainerHeight] = useState(0);
   const [showQueue, setShowQueue] = useState(false);
+  const [isReorderMode, setIsReorderMode] = useState(false);
+  const [selectedIndices, setSelectedIndices] = useState([]);
   const slideAnimation = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
   const fadeAnimation = useRef(new Animated.Value(0)).current;
   const queueSlideAnimation = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
@@ -118,29 +192,74 @@ export default function PlayerScreen({ isVisible, onClose }) {
     );
   };
 
-  const renderSwipeActions = (trackId) => (
-    <TouchableOpacity
-      style={styles.swipeDeleteButton}
-      onPress={() => {
-        Alert.alert(
-          'Remove from Queue',
-          `Remove this track?`,
-          [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Remove', style: 'destructive', onPress: () => removeFromQueue(trackId) }
-          ]
-        );
-      }}
-    >
-      <Ionicons name="trash-outline" size={24} color="#FFFFFF" />
-    </TouchableOpacity>
-  );
+  const handleQueueItemPress = useCallback((item) => {
+    playTrack(item, queue);
+  }, [playTrack, queue]);
 
-  const handleQueueDragEnd = (fromIndex, toIndex) => {
-    if (fromIndex !== toIndex) {
-      reorderQueue(fromIndex, toIndex);
+  const handleQueueItemRemove = useCallback((trackId) => {
+    removeFromQueue(trackId);
+  }, [removeFromQueue]);
+
+  const handleQueueItemLongPress = useCallback(() => {
+    setIsReorderMode(true);
+  }, []);
+
+  const toggleItemSelection = useCallback((index) => {
+    setSelectedIndices(prev => {
+      if (prev.includes(index)) {
+        return prev.filter(i => i !== index);
+      }
+      return [...prev, index];
+    });
+  }, []);
+
+  const moveSelectedUp = useCallback(() => {
+    if (selectedIndices.length !== 1) {
+      Alert.alert('Select One Song', 'Please select exactly one song to move.');
+      return;
     }
-  };
+    const index = selectedIndices[0];
+    if (index > 0) {
+      reorderQueue(index, index - 1);
+      setSelectedIndices([index - 1]);
+    }
+  }, [selectedIndices, reorderQueue]);
+
+  const moveSelectedDown = useCallback(() => {
+    if (selectedIndices.length !== 1) {
+      Alert.alert('Select One Song', 'Please select exactly one song to move.');
+      return;
+    }
+    const index = selectedIndices[0];
+    if (index < queue.length - 1) {
+      reorderQueue(index, index + 1);
+      setSelectedIndices([index + 1]);
+    }
+  }, [selectedIndices, queue.length, reorderQueue]);
+
+  const toggleReorderMode = useCallback(() => {
+    setIsReorderMode(prev => !prev);
+    setSelectedIndices([]);
+  }, []);
+
+  // Clean up old songs from queue (keep only current and upcoming)
+  const cleanQueue = useCallback(() => {
+    if (queueIndex > 0) {
+      Alert.alert(
+        'Clean Queue',
+        `Remove ${queueIndex} played songs from queue?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { 
+            text: 'Clean', 
+            onPress: () => {
+              cleanPreviousSongs();
+            }
+          }
+        ]
+      );
+    }
+  }, [queueIndex, cleanPreviousSongs]);
 
   useEffect(() => {
     if (isVisible) {
@@ -168,6 +287,24 @@ export default function PlayerScreen({ isVisible, onClose }) {
                     Animated.spring(slideAnimation, { toValue: 0, useNativeDriver: true }),
                     Animated.spring(fadeAnimation, { toValue: 1, useNativeDriver: true }),
                 ]).start();
+            }
+        },
+    })
+  ).current;
+
+  const queuePanResponder = useRef(
+    PanResponder.create({
+        onMoveShouldSetPanResponder: (_, gestureState) => gestureState.dy > 5,
+        onPanResponderMove: (_, gestureState) => {
+            if (gestureState.dy > 0) {
+                queueSlideAnimation.setValue(gestureState.dy);
+            }
+        },
+        onPanResponderRelease: (_, gestureState) => {
+            if (gestureState.dy > 100) {
+                toggleQueue();
+            } else {
+                Animated.spring(queueSlideAnimation, { toValue: 0, useNativeDriver: true }).start();
             }
         },
     })
@@ -325,14 +462,35 @@ export default function PlayerScreen({ isVisible, onClose }) {
         }]}>
           <BlurView intensity={95} tint="dark" style={styles.queueBlur}>
             <SafeAreaView style={styles.queueContainer}>
-              <View style={styles.queueDragHandle}>
+              <View style={styles.queueDragHandle} {...queuePanResponder.panHandlers}>
                 <View style={styles.dragHandleBar} />
               </View>
             <View style={styles.queueHeader}>
-              <Text style={styles.queueTitle}>Now Playing ({queue.length})</Text>
+              <Text style={styles.queueTitle}>{isReorderMode ? `Reorder (${selectedIndices.length} selected)` : `Now Playing (${queue.length})`}</Text>
               <View style={styles.queueHeaderButtons}>
-                <TouchableOpacity onPress={handleClearQueue} style={styles.queueHeaderButton}>
-                  <Ionicons name="trash-outline" size={22} color="#FFFFFF" />
+                {isReorderMode ? (
+                  <>
+                    <TouchableOpacity onPress={moveSelectedUp} style={styles.queueHeaderButton} disabled={selectedIndices.length !== 1}>
+                      <Ionicons name="arrow-up" size={22} color={selectedIndices.length === 1 ? "#FFFFFF" : "rgba(255,255,255,0.3)"} />
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={moveSelectedDown} style={styles.queueHeaderButton} disabled={selectedIndices.length !== 1}>
+                      <Ionicons name="arrow-down" size={22} color={selectedIndices.length === 1 ? "#FFFFFF" : "rgba(255,255,255,0.3)"} />
+                    </TouchableOpacity>
+                  </>
+                ) : (
+                  <>
+                    {queueIndex > 0 && (
+                      <TouchableOpacity onPress={cleanQueue} style={styles.queueHeaderButton}>
+                        <Ionicons name="trash-bin-outline" size={22} color="#FFFFFF" />
+                      </TouchableOpacity>
+                    )}
+                    <TouchableOpacity onPress={handleClearQueue} style={styles.queueHeaderButton}>
+                      <Ionicons name="close-circle-outline" size={22} color="#FFFFFF" />
+                    </TouchableOpacity>
+                  </>
+                )}
+                <TouchableOpacity onPress={toggleReorderMode} style={styles.queueHeaderButton}>
+                  <Ionicons name={isReorderMode ? "checkmark" : "swap-vertical"} size={22} color={isReorderMode ? AppTheme.colors.primary : "#FFFFFF"} />
                 </TouchableOpacity>
                 <TouchableOpacity onPress={toggleQueue} style={styles.queueHeaderButton}>
                   <Ionicons name="chevron-down" size={28} color="#FFFFFF" />
@@ -347,43 +505,17 @@ export default function PlayerScreen({ isVisible, onClose }) {
               windowSize={5}
               removeClippedSubviews={true}
               renderItem={({ item, index }) => (
-                <Swipeable
-                  renderRightActions={() => renderSwipeActions(item.id)}
-                  friction={2}
-                  overshootFriction={8}
-                  activationDistance={100}
-                >
-                  <View
-                    style={[styles.queueItem, index === queueIndex && styles.queueItemActive]}
-                  >
-                    <TouchableOpacity
-                      style={styles.dragHandle}
-                      onLongPress={() => {
-                        // Haptic feedback would go here
-                        console.log('Long press for drag - reorder feature');
-                      }}
-                    >
-                      <Ionicons name="reorder-four" size={20} color="rgba(255,255,255,0.6)" />
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
-                      onPress={() => { playTrack(item, queue); }}
-                    >
-                      <Image source={{ uri: item.thumbnailUri || 'https://placehold.co/50x50/1F2F3A/FFFFFF?text=?' }} style={styles.queueItemImage} />
-                      <View style={styles.queueItemInfo}>
-                        <Text style={[styles.queueItemTitle, index === queueIndex && styles.queueItemTitleActive]} numberOfLines={1}>
-                          {item.name}
-                        </Text>
-                        <Text style={styles.queueItemArtist} numberOfLines={1}>
-                          {item.artists?.join(', ') || 'Unknown Artist'}
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-                    {index === queueIndex && (
-                      <Ionicons name="musical-notes" size={20} color={AppTheme.colors.primary} />
-                    )}
-                  </View>
-                </Swipeable>
+                <QueueItem
+                  item={item}
+                  index={index}
+                  isActive={index === queueIndex}
+                  onPress={isReorderMode ? () => toggleItemSelection(index) : () => handleQueueItemPress(item)}
+                  onRemove={handleQueueItemRemove}
+                  onLongPress={handleQueueItemLongPress}
+                  isReordering={isReorderMode}
+                  isSelected={selectedIndices.includes(index)}
+                  onSelectToggle={toggleItemSelection}
+                />
               )}
               contentContainerStyle={{ paddingBottom: 20 }}
             />
@@ -430,8 +562,11 @@ const styles = StyleSheet.create({
   queueTitle: { fontSize: 18, fontWeight: 'bold', color: '#FFFFFF' },
   queueHeaderButtons: { flexDirection: 'row', gap: 12 },
   queueHeaderButton: { padding: 4 },
-  queueItem: { flexDirection: 'row', alignItems: 'center', padding: 12, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' },
+  queueItem: { flexDirection: 'row', alignItems: 'center', padding: 12, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)', backgroundColor: 'rgba(0,0,0,0.3)' },
   queueItemActive: { backgroundColor: 'rgba(29,185,84,0.15)' },
+  queueItemReordering: { backgroundColor: 'rgba(29,185,84,0.08)', borderLeftWidth: 3, borderLeftColor: AppTheme.colors.primary },
+  queueItemSelected: { backgroundColor: 'rgba(29,185,84,0.2)' },
+  selectionCircle: { paddingHorizontal: 8, paddingVertical: 4 },
   dragHandle: { paddingHorizontal: 8, paddingVertical: 4 },
   queueItemImage: { width: 44, height: 44, borderRadius: 4, marginHorizontal: 8 },
   queueItemInfo: { flex: 1 },

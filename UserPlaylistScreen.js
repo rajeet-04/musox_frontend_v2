@@ -3,6 +3,8 @@ import { StyleSheet, Text, View, Image, FlatList, ActivityIndicator, TouchableOp
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import Toast from 'react-native-toast-message';
 
 import { AppTheme } from './colors';
 import * as storage from './storage';
@@ -119,7 +121,6 @@ export default function UserPlaylistScreen({ route, navigation }) {
     }, [loadPlaylistTracks]);
     
     const handleLongPress = (trackId) => {
-        if (isAllSongsPlaylist) return;
         setIsSelectionMode(true);
         toggleSelection(trackId);
     };
@@ -140,13 +141,29 @@ export default function UserPlaylistScreen({ route, navigation }) {
     };
     
     const handleDeleteSelected = () => {
-        Alert.alert("Delete Songs", `Remove ${selectedTracks.size} song(s) from this playlist?`, [
+        const message = isAllSongsPlaylist
+            ? `Permanently delete ${selectedTracks.size} song(s) from device?`
+            : `Remove ${selectedTracks.size} song(s) from this playlist?`;
+        
+        Alert.alert("Delete Songs", message, [
             { text: "Cancel", style: "cancel" },
             {
-                text: "Remove", style: "destructive",
+                text: isAllSongsPlaylist ? "Delete" : "Remove", style: "destructive",
                 onPress: async () => {
-                    await storage.removeTracksFromPlaylist(playlist.id, Array.from(selectedTracks));
-                    setTracks(current => current.filter(t => !selectedTracks.has(t.id)));
+                    if (isAllSongsPlaylist) {
+                        // Permanently delete from storage
+                        await storage.deleteTracks(Array.from(selectedTracks));
+                        setTracks(current => current.filter(t => !selectedTracks.has(t.id)));
+                        Toast.show({
+                            type: 'success',
+                            text1: 'Songs deleted',
+                            text2: `${selectedTracks.size} song(s) removed from device`
+                        });
+                    } else {
+                        // Remove from playlist
+                        await storage.removeTracksFromPlaylist(playlist.id, Array.from(selectedTracks));
+                        setTracks(current => current.filter(t => !selectedTracks.has(t.id)));
+                    }
                     cancelSelection();
                 },
             },
@@ -161,7 +178,6 @@ export default function UserPlaylistScreen({ route, navigation }) {
     useLayoutEffect(() => {
         navigation.setOptions({
             headerRight: () => {
-                if (isAllSongsPlaylist) return null;
                 if (isSelectionMode) {
                     return (
                         <View style={styles.headerActions}>
@@ -174,6 +190,7 @@ export default function UserPlaylistScreen({ route, navigation }) {
                         </View>
                     );
                 }
+                if (isAllSongsPlaylist) return null;
                 return (
                     <TouchableOpacity onPress={() => setAddModalVisible(true)}>
                         <Ionicons name="add" size={28} color={AppTheme.colors.primary} />

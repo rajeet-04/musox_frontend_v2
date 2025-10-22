@@ -5,6 +5,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Modal } from 'react-native';
 import { Buffer } from 'buffer';
+import Toast from 'react-native-toast-message';
 
 import { PlayerProvider, usePlayer } from './PlayerContext';
 import { DownloadProvider } from './DownloadContext';
@@ -78,6 +79,7 @@ export default function App() {
         <DownloadProvider>
           <StatusBar style="light" />
           <AppContent />
+          <Toast />
         </DownloadProvider>
       </PlayerProvider>
     </SafeAreaProvider>

@@ -3,6 +3,8 @@ import { StyleSheet, Text, View, SectionList, TouchableOpacity, ActivityIndicato
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import Toast from 'react-native-toast-message';
 
 import { AppTheme } from './colors';
 import * as storage from './storage';
@@ -49,6 +51,8 @@ export default function DownloadsScreen({ navigation }) {
     const [downloadedTracks, setDownloadedTracks] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isProcessing, setIsProcessing] = useState(false);
+    const [isSelectionMode, setIsSelectionMode] = useState(false);
+    const [selectedTracks, setSelectedTracks] = useState(new Set());
     const { playTrack } = usePlayer();
 
     const loadData = useCallback(async () => {
@@ -83,7 +87,13 @@ export default function DownloadsScreen({ navigation }) {
         
         await loadData();
         setIsProcessing(false);
-        Alert.alert("Queue Processed", "Finished processing the download queue.");
+        Toast.show({
+            type: 'success',
+            text1: 'Queue Processed',
+            text2: 'Finished processing the download queue.',
+            position: 'bottom',
+            visibilityTime: 2000,
+        });
     };
 
     const handleClearQueue = () => {
@@ -102,30 +112,132 @@ export default function DownloadsScreen({ navigation }) {
             ]
         );
     };
+
+    const toggleSelectionMode = () => {
+        setIsSelectionMode(!isSelectionMode);
+        setSelectedTracks(new Set());
+    };
+
+    const toggleTrackSelection = (trackId) => {
+        const newSelection = new Set(selectedTracks);
+        if (newSelection.has(trackId)) {
+            newSelection.delete(trackId);
+        } else {
+            newSelection.add(trackId);
+        }
+        setSelectedTracks(newSelection);
+    };
+
+    const handleDeleteSelected = () => {
+        Alert.alert(
+            "Delete Songs",
+            `Permanently delete ${selectedTracks.size} song(s) from your device?`,
+            [
+                { text: "Cancel", style: "cancel" },
+                {
+                    text: "Delete", style: "destructive",
+                    onPress: async () => {
+                        try {
+                            const allTracks = await storage.getDownloadedTracks();
+                            const updatedTracks = { ...allTracks };
+                            
+                            // Remove selected tracks from storage
+                            for (const trackId of selectedTracks) {
+                                delete updatedTracks[trackId];
+                            }
+                            
+                            await AsyncStorage.setItem('@Musox:trackDatabase', JSON.stringify(updatedTracks));
+                            
+                            // Update local state
+                            setDownloadedTracks(Object.values(updatedTracks));
+                            setIsSelectionMode(false);
+                            setSelectedTracks(new Set());
+                            
+                            Toast.show({
+                                type: 'success',
+                                text1: 'Songs Deleted',
+                                text2: `${selectedTracks.size} songs removed from device.`,
+                                position: 'bottom',
+                                visibilityTime: 2000,
+                            });
+                        } catch (error) {
+                            console.error('Failed to delete tracks:', error);
+                            Toast.show({
+                                type: 'error',
+                                text1: 'Delete Failed',
+                                text2: 'Could not delete the selected songs.',
+                                position: 'bottom',
+                                visibilityTime: 3000,
+                            });
+                        }
+                    },
+                },
+            ]
+        );
+    };
     
     const sections = [
         { title: `Download Queue`, data: queue, renderItem: ({ item }) => <QueueItem item={item} /> },
-        { title: 'Completed', data: downloadedTracks, renderItem: ({ item }) => <TrackListItem track={item} onPress={() => playTrack(item, downloadedTracks)} /> }
+        { title: 'Completed', data: downloadedTracks, renderItem: ({ item }) => <TrackListItem 
+            track={item} 
+            onPress={() => {
+                if (isSelectionMode) {
+                    toggleTrackSelection(item.id);
+                } else {
+                    playTrack(item, downloadedTracks);
+                }
+            }}
+            onLongPress={() => {
+                if (!isSelectionMode) {
+                    setIsSelectionMode(true);
+                    toggleTrackSelection(item.id);
+                }
+            }}
+            isSelectionMode={isSelectionMode}
+            isSelected={selectedTracks.has(item.id)}
+        /> }
     ].filter(s => s.data.length > 0);
 
     return (
         <SafeAreaView style={styles.screenContainer}>
             <View style={styles.header}>
-                 <Text style={styles.headerTitle}>Downloads</Text>
-                 <TouchableOpacity 
-                    style={[styles.processButton, (isProcessing || queue.length === 0) && styles.disabledButton]}
-                    onPress={handleProcessQueue}
-                    disabled={isProcessing || queue.length === 0}
-                 >
-                    {isProcessing ? (
-                        <ActivityIndicator color="#FFF" />
-                    ) : (
-                        <>
-                         <Ionicons name="cloud-download-outline" size={20} color="#FFF" />
-                         <Text style={styles.processButtonText}>Process ({queue.length})</Text>
-                        </>
-                    )}
-                 </TouchableOpacity>
+                 <Text style={styles.headerTitle}>
+                     {isSelectionMode ? `${selectedTracks.size} selected` : 'Downloads'}
+                 </Text>
+                 <View style={styles.headerActions}>
+                     {isSelectionMode ? (
+                         <>
+                             {selectedTracks.size > 0 && (
+                                 <TouchableOpacity onPress={handleDeleteSelected} style={styles.headerButton}>
+                                     <Ionicons name="trash-outline" size={24} color={AppTheme.colors.notification} />
+                                 </TouchableOpacity>
+                             )}
+                             <TouchableOpacity onPress={toggleSelectionMode} style={styles.headerButton}>
+                                 <Ionicons name="close-circle-outline" size={26} color={AppTheme.colors.text} />
+                             </TouchableOpacity>
+                         </>
+                     ) : (
+                         <>
+                             <TouchableOpacity 
+                                style={[styles.processButton, (isProcessing || queue.length === 0) && styles.disabledButton]}
+                                onPress={handleProcessQueue}
+                                disabled={isProcessing || queue.length === 0}
+                             >
+                                {isProcessing ? (
+                                    <ActivityIndicator color="#FFF" />
+                                ) : (
+                                    <>
+                                     <Ionicons name="cloud-download-outline" size={20} color="#FFF" />
+                                     <Text style={styles.processButtonText}>Process ({queue.length})</Text>
+                                    </>
+                                )}
+                             </TouchableOpacity>
+                             <TouchableOpacity onPress={toggleSelectionMode} style={styles.headerButton}>
+                                 <Ionicons name="checkmark-circle-outline" size={24} color={AppTheme.colors.primary} />
+                             </TouchableOpacity>
+                         </>
+                     )}
+                 </View>
             </View>
 
             {isLoading ? (
@@ -170,6 +282,8 @@ const styles = StyleSheet.create({
         backgroundColor: '#000000',
     },
     headerTitle: { fontSize: 32, fontWeight: 'bold', color: '#FFFFFF' },
+    headerActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    headerButton: { padding: 4 },
     processButton: {
         flexDirection: 'row',
         alignItems: 'center',

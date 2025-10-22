@@ -78,7 +78,13 @@ export default function LibraryScreen({ navigation }) {
 
   const handleCreatePlaylist = async () => {
     if (!newPlaylistName.trim()) {
-      Alert.alert("Invalid Name", "Please enter a name for your playlist.");
+      Toast.show({
+        type: 'error',
+        text1: 'Invalid Name',
+        text2: 'Please enter a name for your playlist.',
+        position: 'bottom',
+        visibilityTime: 2000,
+      });
       return;
     }
     try {
@@ -90,7 +96,13 @@ export default function LibraryScreen({ navigation }) {
       }
     } catch (e) {
       console.error("Failed to create playlist:", e);
-      Alert.alert("Error", "Could not create the playlist.");
+      Toast.show({
+        type: 'error',
+        text1: 'Error',
+        text2: 'Could not create the playlist.',
+        position: 'bottom',
+        visibilityTime: 3000,
+      });
     }
   };
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   StyleSheet,
   Text,
@@ -57,11 +57,51 @@ export default function SearchScreen({ navigation }) {
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [showSuggestions, setShowSuggestions] = useState(false);
   
   const { playTrack } = usePlayer();
 
+  const handleClearSearch = () => {
+    setQuery('');
+    setSearchResults(null);
+    setShowSuggestions(false);
+  };
+
+  // Suggestions are now provided by handleSmartSearch (ytmusic endpoint)
+
   const handleSearch = () => {
     handleSmartSearch(query, setSearchResults, setIsLoading);
+    setShowSuggestions(false);
+  };
+
+  // Auto-search and suggestions effect
+  useEffect(() => {
+    const debounceTimer = setTimeout(() => {
+      if (query.trim().length === 0) {
+        setShowSuggestions(false);
+        setSearchResults(null);
+        return;
+      }
+
+      // Use handleSmartSearch which now includes YT Music suggestions
+      handleSmartSearch(query, (results) => {
+        setSearchResults(results);
+        // Show suggestions if YT suggestions exist
+        if (results?.ytmSuggestions && results.ytmSuggestions.length > 0) {
+          setShowSuggestions(true);
+        } else {
+          setShowSuggestions(false);
+        }
+      }, setIsLoading);
+    }, 250);
+
+    return () => clearTimeout(debounceTimer);
+  }, [query]);
+
+  const handleSuggestionPress = (suggestion) => {
+    setQuery(suggestion);
+    setShowSuggestions(false);
+    handleSmartSearch(suggestion, setSearchResults, setIsLoading);
   };
 
   const buildSections = () => {
@@ -141,12 +181,42 @@ export default function SearchScreen({ navigation }) {
           value={query}
           onChangeText={setQuery}
           onSubmitEditing={handleSearch}
+          onFocus={() => {
+            if (query.length > 3 && searchResults?.ytmSuggestions?.length > 0) {
+              setShowSuggestions(true);
+            }
+          }}
           returnKeyType="search"
         />
+        {query.length > 0 && (
+          <TouchableOpacity onPress={handleClearSearch} style={styles.clearButton}>
+            <Ionicons name="close-circle" size={20} color={AppTheme.colors.text} />
+          </TouchableOpacity>
+        )}
         <TouchableOpacity onPress={handleSearch}>
           <Ionicons name="search" size={24} color={AppTheme.colors.text} />
         </TouchableOpacity>
       </View>
+
+      {showSuggestions && searchResults?.ytmSuggestions?.length > 0 && (
+        <View style={styles.suggestionsContainer}>
+          <FlatList
+            data={searchResults.ytmSuggestions.slice(0, 8)} // Limit to 8 suggestions
+            keyExtractor={(item, index) => `suggestion-${index}`}
+            renderItem={({ item }) => (
+              <TouchableOpacity 
+                style={styles.suggestionItem}
+                onPress={() => handleSuggestionPress(item.query || item[0] || item.text)}
+              >
+                <Ionicons name="search" size={16} color={AppTheme.colors.text} style={styles.suggestionIcon} />
+                <Text style={styles.suggestionText}>{item.query || item.text || item[0]}</Text>
+              </TouchableOpacity>
+            )}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          />
+        </View>
+      )}
 
       {isLoading && <ActivityIndicator size="large" color={AppTheme.colors.primary} style={{ marginTop: 20 }} />}
       
@@ -174,6 +244,28 @@ const styles = StyleSheet.create({
   header: { fontSize: 32, fontWeight: 'bold', color: AppTheme.colors.text, paddingHorizontal: 16, paddingTop: 20, paddingBottom: 10 },
   searchInputContainer: { flexDirection: 'row', backgroundColor: AppTheme.colors.card, borderRadius: 8, padding: 12, marginHorizontal: 16, alignItems: 'center', marginBottom: 10 },
   searchInput: { flex: 1, color: AppTheme.colors.text, fontSize: 16, marginRight: 10 },
+  clearButton: { marginRight: 10 },
+  suggestionsContainer: { 
+    backgroundColor: AppTheme.colors.card, 
+    marginHorizontal: 16, 
+    borderRadius: 8, 
+    maxHeight: 300,
+    marginBottom: 10,
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
+  suggestionItem: { 
+    flexDirection: 'row', 
+    alignItems: 'center', 
+    padding: 12, 
+    borderBottomWidth: 1, 
+    borderBottomColor: 'rgba(255,255,255,0.1)' 
+  },
+  suggestionIcon: { marginRight: 10 },
+  suggestionText: { color: AppTheme.colors.text, fontSize: 16 },
   noResultsText: { color: AppTheme.colors.text, textAlign: 'center', marginTop: 30, fontSize: 16 },
   sectionHeader: { fontSize: 20, fontWeight: 'bold', color: AppTheme.colors.text, paddingHorizontal: 16, paddingVertical: 10, marginTop: 10 },
   

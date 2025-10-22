@@ -1,7 +1,6 @@
 import React, { createContext, useState, useContext, useRef, useEffect, useMemo } from 'react';
 import { Audio, InterruptionModeAndroid, InterruptionModeIOS } from 'expo-av';
-
-import { Alert } from 'react-native';
+import Toast from 'react-native-toast-message';
 import * as storage from './storage';
 import DownloadManager from './downloader';
 
@@ -100,6 +99,14 @@ export const PlayerProvider = ({ children }) => {
     setQueueIndex(-1);
   };
 
+  const cleanPreviousSongs = () => {
+    if (queueIndex > 0) {
+      const newQueue = queue.slice(queueIndex);
+      setQueue(newQueue);
+      setQueueIndex(0);
+    }
+  };
+
   const removeFromQueue = (trackId) => {
     const newQueue = queue.filter(t => t.id !== trackId);
     const currentTrackId = currentTrack?.id;
@@ -153,7 +160,13 @@ export const PlayerProvider = ({ children }) => {
       await storage.logSongPlay(track.id);
     } catch (e) {
       console.error("Failed to load and play track", e);
-      Alert.alert("Playback Error", "Could not play the selected track.");
+      Toast.show({
+        type: 'error',
+        text1: 'Playback Error',
+        text2: 'Could not play the selected track.',
+        position: 'bottom',
+        visibilityTime: 3000,
+      });
     }
   };
 
@@ -179,11 +192,14 @@ export const PlayerProvider = ({ children }) => {
       await loadAndPlay(localTrackData);
     } else {
       // If not downloaded, add to the download queue and notify the user
-      Alert.alert(
-        "Track Queued for Download",
-        `"${trackObject.name}" will be downloaded. You can check the progress in the Downloads tab.`
-      );
       await DownloadManager.enqueueTrack(trackObject);
+      Toast.show({
+        type: 'info',
+        text1: '📥 Added to Downloads',
+        text2: `${trackObject.name}`,
+        position: 'bottom',
+        visibilityTime: 2000,
+      });
     }
   };
   
@@ -246,6 +262,7 @@ export const PlayerProvider = ({ children }) => {
     playPreviousTrack,
     toggleRepeatMode,
     clearQueue,
+    cleanPreviousSongs,
     removeFromQueue,
     reorderQueue,
   }), [currentTrack, queue, queueIndex, isPlaying, repeatMode]); // Add isPlaying to dependency array
