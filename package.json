@@ -27,7 +27,7 @@
     "expo-secure-store": "^14.2.3",
     "expo-status-bar": "~2.2.3",
     "install": "^0.13.0",
-    "npm": "^11.4.2",
+    "npm": "^11.5.0",
     "npx": "^10.2.2",
     "react": "19.0.0",
     "react-native": "0.79.4",
